@@ -77,7 +77,7 @@ int main()
         return 4;
     }
 
-    if (!hand->setControlMode(handCtrlMode::MIT_CTRL_MODE, true))
+    if (!hand->setControlMode(handCtrlMode::JOINT_POS_MODE, true))
     {
         std::printf("setControlMode failed: %s\n", hand->errorMessage().c_str());
         hand->disconnect();

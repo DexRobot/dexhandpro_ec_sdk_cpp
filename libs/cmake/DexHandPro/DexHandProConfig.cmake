@@ -16,10 +16,10 @@ cmake_minimum_required(VERSION 3.20)
 
 get_filename_component(_DEXPRO_PREFIX "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
 
-set(DexHandPro_VERSION       "1.0.2")
+set(DexHandPro_VERSION       "1.0.3")
 set(DexHandPro_VERSION_MAJOR "1")
 set(DexHandPro_VERSION_MINOR "0")
-set(DexHandPro_VERSION_PATCH "2")
+set(DexHandPro_VERSION_PATCH "3")
 set(DexHandPro_INCLUDE_DIR   "${_DEXPRO_PREFIX}/include")
 set(DexHandPro_INCLUDE_DIRS  "${DexHandPro_INCLUDE_DIR}")
 

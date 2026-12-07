@@ -95,6 +95,10 @@ enum class ConnectStage : uint8_t
     Ready,
 };
 
+// Default overall timeout for connect(). The no-argument overload and an
+// explicit timeout of 0 both use this value.
+inline constexpr uint32_t kDefaultConnectTimeoutMs = 10000;
+
 namespace Dex021
 {
 

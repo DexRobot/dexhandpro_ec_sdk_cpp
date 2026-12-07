@@ -1,15 +1,17 @@
 # DexHand021Pro EtherCAT SDK 用户接口文档
 
-版本 1.0.2    2026-11-13
+> English: [README.en.md](README.en.md)
 
-| **项目** | **内容**                  |
-| -------- | ------------------------- |
-| 文档版本 | 1.0.2                     |
-| 对应 SDK | `sdkVersion() == "1.0.2"` |
-| 适用产品 | DexHand021Pro             |
-| 通信方式 | EtherCAT（SOEM）          |
-| 适用固件 | 手板 EC 应用 V1.1         |
-| 更新日期 | 2026-11-13                |
+版本 1.0.3    2026-12-07
+
+| **项目** | **内容**                           |
+| -------- | ---------------------------------- |
+| 文档版本 | 1.0.3                              |
+| 对应 SDK | `sdkVersion() == "1.0.3"`          |
+| 适用产品 | DexHand021Pro                      |
+| 通信方式 | EtherCAT（SOEM）                   |
+| 适用固件 | EC 应用 ≥ V1.1，CTRL 应用 ≥ V1.2.0 |
+| 更新日期 | 2026-12-07                         |
 
 ## 1. 文档说明
 
@@ -68,8 +70,10 @@ SDK 对外提供 16 个语义关节：
 **Windows 运行前请确认：**
 
 - 已从 Npcap 官方渠道安装 Npcap，并勾选 **WinPcap API 兼容模式**。Npcap 不随本 SDK 分发。
+- `wpcap.dll` 为延迟加载：未安装 Npcap 时 `dexhandpro.dll` 仍可加载，但网卡扫描返回空列表、连接返回 `DEPENDENCY_MISSING`；请安装 Npcap 后重试。
 - 已安装 **Microsoft Visual C++ 2015–2022 x64 Redistributable**。
 - Npcap 默认仅允许管理员访问网卡，因此运行本 SDK 的程序通常需要以管理员权限启动。
+- **系统更新可能损坏 Npcap 安装**：Windows 功能更新或厂商驱动更新后，若扫描/连接由正常变为间歇失败（`STATE_TRANSITION_FAILED`、推杆 `AL=0x001E`、`[pusher] ... TxPDO map rollback failed`），而同一设备在 Linux 下正常，通常是 pcap 传输层异常，而非设备固件或 SDK 逻辑；重新安装 Npcap（WinPcap 兼容模式）即可恢复。
 
 **Ubuntu 运行前请确认：**
 
@@ -96,6 +100,7 @@ SDK 的公开接口包含 C++ 标准库类型。MSVC 的 Debug 配置使用调�
 
 - 客户工程必须使用 **Release** 或 **RelWithDebInfo** 构建，二者都使用发布版 CRT（`/MD`）；
 - 通过本 SDK 的 CMake 包接入时，使用 **Debug** 配置编译会直接在 `DexHand.h` 报错并提示改用 Release/RelWithDebInfo；手动配置 include/lib 的工程请自行确保使用 `/MD`；
+- C++ 接口按头文件交付：请使用本包 `include/` 与 `libs/` 配套编译，不要混用其他来源或其他版本的 SDK 头文件/库文件；
 
 **Linux / GCC：**
 
@@ -177,6 +182,21 @@ target_link_libraries(app PRIVATE DexHandPro::dexhandpro)
 dexhandpro_deploy(app)
 ```
 
+### 3.5 线程与并发模型
+
+- **命令类接口**（`connect` / `disconnect` / `setControlMode` / `setHandCommand` /
+  `moveJoint` / `resetJoints` / `emergencyStop` / `getHandStatus` 之外的设备读写、
+  维护与升级操作）必须由调用方**串行调用**：每个实例同一时刻只允许一个命令线程。
+- **查询类接口**（`getHandStatus`、`getHandInfo`、`getDiagnostics`、`getHandCommand`、
+  `getPusherStatus`、`getTactile`、`isConnected`、`isPdoHealthy`）可以与其他线程
+  并发调用，SDK 内部已加锁。
+- **状态回调**运行在 PDO 实时线程（最高 1 kHz，受 `setRealtimeResponse` 限制）。
+  回调必须短小、非阻塞；禁止在回调中调用 SDO、维护、连接类接口；回调抛出的异常
+  会被 SDK 吞掉，不会终止 PDO 线程。
+- **错误回调**运行在触发该错误的调用线程上。`errorCode()` / `errorMessage()`
+  描述最近一次失败，后续调用可能覆盖；获取到失败返回后应立即读取。
+- 不要在任一回调中重入同一实例的命令类接口。
+
 ## 4. 实例创建与连接
 
 ### 4.1 DexHand::scanInterfaces
@@ -251,18 +271,19 @@ DexHand_Pro(AdapterType adapterType, const std::string ifName);
 
 ```cpp
 virtual bool connect(bool listen) = 0;
+bool connect(bool listen, uint32_t timeoutMs);   // DexHand_Pro 重载
 ```
 
 功能：建立完整控制连接。
 
 内部流程包括：
 
-- 打开 EtherCAT 网口
-- 扫描从站
-- 配置从站
-- 映射 PDO
-- 启用 DC 与 PDO 线程
-- 进入 OP
+- 打开 EtherCAT 网口并确认总线从站数量稳定
+- 扫描从站、配置从站
+- 在 SAFE_OP 下完成 SDO 识别
+- 映射 PDO、启用 DC
+- 进入 OP；PDO 线程在请求 OP 时启动，按配置周期持续发送过程数据
+- 进入 OP 后 SDO 通过 cyclic mailbox 执行，不再阻塞 PDO 帧
 
 参数：
 
@@ -277,6 +298,8 @@ virtual bool connect(bool listen) = 0;
 注意：
 
 - `connect()` 是阻塞操作，总线配置期间可能持续数秒
+- `connect(listen, timeoutMs)` 为整个连接过程设置总超时（默认 10 s）；超时返回 `CONN_TIMEOUT`，适配器已清理，可立即重试
+- 设备刚上电、指示灯仍在闪烁时连接会**快速失败**（从站数量不稳定），不会长时间卡住；请等指示灯停止闪烁并重新刷新网口后再连接
 - `listen` 只控制用户状态回调，不影响 PDO 线程和 `getHandStatus()` 快照
 - 回调还受 `setRealtimeResponse(rate, enable)` 的 `enable` 控制（默认开启）
 - 不要在状态回调或错误回调中调用 `connect()`
@@ -330,7 +353,7 @@ virtual ProductType productType() const = 0;
 const char* sdkVersion();
 ```
 
-返回：SDK 版本字符串，例如 `"1.0.2"`。
+返回：SDK 版本字符串，例如 `"1.0.3"`。
 
 ### 4.11 getHandInfo
 
@@ -410,6 +433,7 @@ virtual void setStatusRxCallback(
 - 回调运行在 PDO 线程
 - 回调中禁止阻塞、禁止调用 SDO、禁止调用 `connect()` / `disconnect()`
 - 如果需要保存快照，请在回调内复制数据，请勿在回调内做耗时操作。
+- 回调抛出的异常不会向外传播：SDK 在调用点捕获并忽略，以防止 PDO 实时线程因用户代码异常而终止。该机制仅保证线程存活，不提供错误回传；请勿以异常作为控制流，建议在回调内部自行记录日志或设置状态。
 
 ### 5.3 setErrorRxCallback
 
@@ -444,6 +468,12 @@ using ErrorRxCallBack =
 | `remedy`     | `std::string`  | 建议处理方式 |
 | `nativeCode` | `int`          | 原生错误码   |
 
+说明：
+
+- 错误回调在**触发该错误的调用线程**上同步执行，而非 PDO 线程；
+- 回调抛出的异常同样由 SDK 在调用点捕获并忽略，不会从 API 调用中向外传播；
+- `errorCode()` / `errorMessage()` 反映最近一次失败，后续调用可能覆盖该状态，应在失败返回后立即读取。
+
 ### 5.4 getHandStatus
 
 ```cpp
@@ -459,6 +489,8 @@ virtual bool getHandStatus(DX21StatusRxData::PTR& out) const = 0;
 | `out`    | `DX21StatusRxData::PTR&` | 输出快照 |
 
 返回：true 表示当前有可用快照。
+
+说明：返回的是**最近一次缓存快照**。总线静默（断电、拔线）后该快照仍会返回，但数值不再更新；判断数据新鲜度请检查 `receiveTimestamp()` 是否停止推进，或结合 `getDiagnostics()` 的 `pdoHealthy`。
 
 ### 5.5 setRealtimeResponse
 
@@ -513,7 +545,7 @@ public:
 | **接口**             | **返回**     | **说明**                              |
 | -------------------- | ------------ | ------------------------------------- |
 | `side()`             | `HandSide`   | 左手 / 右手 / 未知                    |
-| `receiveTimestamp()` | `int64_t`    | 主站收到该帧的时间，steady_clock 微秒 |
+| `receiveTimestamp()` | `int64_t`    | 参与该快照的最新板卡帧的接收时间（steady_clock 微秒）；所有板卡静默时停止推进 |
 | `hasJoint(joint)`    | `bool`       | 关节索引是否有效                      |
 | `joint(joint)`       | `JointState` | 指定关节的状态；无效索引返回默认值    |
 
@@ -521,7 +553,7 @@ public:
 
 | **字段**             | **类型**  | **说明**                    |
 | -------------------- | --------- | --------------------------- |
-| `online`             | `bool`    | 关节在线                    |
+| `online`             | `bool`    | 关节在线，且其所属手板在最近约 200 ms 内收到过帧；该板静默时本板关节置为离线 |
 | `overCurrent`        | `bool`    | 过流                        |
 | `overTemp`           | `bool`    | 过温                        |
 | `hallFault`          | `bool`    | Hall 故障                   |
@@ -649,22 +681,31 @@ enum class JointId : uint8_t
 struct JointTarget
 {
     float    targetDeg = 0.0f;
-    uint16_t speedRpm = 0;
-    uint8_t  currentMa = 0;
+    int16_t  speedRpm = 0;
+    int8_t   currentMa = 0;
     int16_t  kp = 0;
     int16_t  kd = 0;
     bool     enable = false;
 };
 ```
 
-| **字段**    | **类型**   | **说明**             |
-| ----------- | ---------- | -------------------- |
-| `targetDeg` | `float`    | 目标角度，单位度     |
-| `speedRpm`  | `uint16_t` | 目标速度，rpm        |
-| `currentMa` | `uint8_t`  | 电流限制，mA         |
-| `kp`        | `int16_t`  | 位置增益，按模式使用 |
-| `kd`        | `int16_t`  | 阻尼增益，按模式使用 |
-| `enable`    | `bool`     | 是否使能该关节       |
+| **字段**    | **类型**   | **说明**                                       |
+| ----------- | ---------- | ---------------------------------------------- |
+| `targetDeg` | `float`    | 目标角度，单位度                               |
+| `speedRpm`  | `int16_t`  | 目标速度，rpm；MIT 下为目标速度 aim_spd（有符号） |
+| `currentMa` | `int8_t`   | 电流限制，mA；MIT 下为偏置力矩（有符号）       |
+| `kp`        | `int16_t`  | 位置增益，按模式使用                           |
+| `kd`        | `int16_t`  | 阻尼增益，按模式使用                           |
+| `enable`    | `bool`     | 是否使能该关节（每个 PDO 帧生效）              |
+
+范围约定（SDK 只钳制目标角度，速度与电流由调用方保证在范围内）：
+
+| **项目** | **普通模式（JOINT_POS / THREE_LOOP）** | **MIT**                                        |
+| -------- | -------------------------------------- | ---------------------------------------------- |
+| 速度     | 拇指 0..15000 rpm；四指 0..25000 rpm   | 拇指 -15000..15000；四指 -25000..25000 rpm     |
+| 电流     | 0..120 mA                              | -120..120 mA                                   |
+
+使能语义：`enable` 是**每个 PDO 帧都携带**的字段，SDK 不锁存使能状态；某一帧中 `enable=false` 的关节会在该帧失能。`setHandCommand()` 按完整帧处理；`moveJoint()` 会保留其它关节最近一次命令中的使能位。
 
 ### 7.3 HandCommand
 
@@ -1258,6 +1299,8 @@ bool getDiagnostics(HandDiagnostics& out) const;
 | `expectedWkc`          | `uint16_t` | 期望工作计数器                |
 | `lastWkc`              | `uint16_t` | 最近一次工作计数器            |
 
+说明：`pdoHealthy` 与 `lastWkc` 反映**最近一个 PDO 周期**。受主机调度或单帧接收超时影响，偶发单周期 `lastWkc = 0` 属正常现象，不代表总线故障（手仍可正常动作）；判断总线健康应观察多个连续周期（例如 100–300 ms），不要以单次采样下结论。`expectedWkc` 在连接建立后保持不变。
+
 ### 11.2 isPdoHealthy
 
 ```cpp
@@ -1265,6 +1308,8 @@ virtual bool isPdoHealthy() const = 0;
 ```
 
 返回：true 表示最近一次控制 PDO 周期的 WKC 达到期望值。
+
+注意：这是单周期瞬时结果；判定总线是否持续健康请参考 11.1 的说明，观察多个连续周期。
 
 ### 11.3 errorCode / errorMessage
 
@@ -1279,6 +1324,7 @@ std::string errorMessage() const;
 
 - `errorCode()` 返回错误码
 - `errorMessage()` 返回错误描述的快照
+- 两者均为线程安全的快照，可从任意线程读取；但只描述最近一次失败，其它线程的后续操作可能覆盖该状态，应在失败返回后立即读取
 
 ### 11.4 错误码
 
@@ -1293,7 +1339,7 @@ std::string errorMessage() const;
 | `CONN_TIMEOUT`              | 连接超时       |
 | `BOOT_FAILURE`              | 启动失败       |
 | `PERMISSION_DENIED`         | 权限不足       |
-| `DEPENDENCY_MISSING`        | 依赖缺失       |
+| `DEPENDENCY_MISSING`        | 依赖缺失（如未安装 Npcap） |
 | `INTERFACE_NOT_FOUND`       | 网口不存在     |
 | `NO_SLAVE_FOUND`            | 未发现从站     |
 | `PDO_LAYOUT_MISMATCH`       | PDO 布局不匹配 |
@@ -1480,10 +1526,10 @@ enum class AdapterType : int
 | 推杆力（状态）                                          | N            |
 | 触觉通道值                                              | 原始传感器值 |
 
+> 注：MIT 模式下速度与电流（偏置力矩）为有符号量，单位与普通模式相同。
+
 ## 15. 文档修订记录
 
-| **日期**   | **版本** | **说明**                                                                                   |
-| ---------- | -------- | ------------------------------------------------------------------------------------------ |
-| 2026-11-08 | 1.0.1    | 初版用户接口文档，覆盖 `DexHand` 与 `DexHand_Pro`                                          |
-| 2026-11-13 | 1.0.2    | 修改了moveJoint、setFillLight接口参数，删除了setCtrlEnable、清错接口和关节控制中的清错位。 |
-| 2026-11-15 | 1.0.2    | 增加 Ubuntu 支持：`libs/` 平台化库目录、Linux 权限与网卡配置、CMake 接入方式、序列号字段说明。 |
+| **日期**   | **版本** | **说明**   |
+| ---------- | -------- | ---------- |
+| 2026-12-07 | 1.0.3    | 初版发布。 |

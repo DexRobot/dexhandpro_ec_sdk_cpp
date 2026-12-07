@@ -52,7 +52,7 @@ enum class HandSide : uint8_t
  */
 struct InterfaceInfo
 {
-    std::string name;         ///< Interface name (Npcap device path).
+    std::string name;         ///< Interface name (Npcap path or Linux ifname).
     std::string description;  ///< Physical adapter description.
 };
 
@@ -166,7 +166,8 @@ enum class JointId : uint8_t
  */
 struct JointState
 {
-    bool    online = false;          ///< Joint is online.
+    bool    online = false;          ///< Joint is online and its board delivered
+                                     ///< a frame within the last 200 ms.
     bool    overCurrent = false;     ///< Over-current flag.
     bool    overTemp = false;        ///< Over-temperature flag.
     bool    hallFault = false;       ///< Hall sensor fault.
@@ -201,10 +202,11 @@ public:
     /// @brief Hand side reported by this snapshot.
     virtual HandSide side() const = 0;
 
-    /// @brief Master-side receive time, steady_clock microseconds.
+    /// @brief Master-side receive time of the newest board frame in this
+    ///        snapshot, steady_clock microseconds.
     ///
-    /// This is not the slave-side sample time. Firmware sequence/timestamp
-    /// support is reserved for a future PDO version.
+    /// Stops advancing when every board goes silent (the snapshot itself keeps
+    /// being served from cached data). This is not the slave-side sample time.
     virtual int64_t receiveTimestamp() const = 0;
 
     /// @brief True when the joint index is in range.
@@ -391,7 +393,7 @@ struct FirmwareVersion
          + std::to_string(version.patch);
 }
 
-/// @brief Whole-SDK version string, e.g. "1.0.2".
+/// @brief Whole-SDK version string, e.g. "1.0.3".
 DEXHAND_API const char* sdkVersion();
 
 /**
@@ -400,8 +402,10 @@ DEXHAND_API const char* sdkVersion();
 struct JointTarget
 {
     float    targetDeg = 0.0f;  ///< Target angle, degree.
-    uint16_t speedRpm = 0;      ///< Target speed, rpm.
-    uint8_t  currentMa = 0;     ///< Current limit, mA.
+    int16_t  speedRpm = 0;      ///< Target speed, rpm. Signed: in MIT it is the
+                                ///< target velocity (aim_spd) and may be negative.
+    int8_t   currentMa = 0;     ///< Current limit / MIT current, mA (V1.1 wire is
+                                ///< int8; negative values are valid in MIT mode).
     int16_t  kp = 0;            ///< Position gain, when supported by the mode.
     int16_t  kd = 0;            ///< Damping gain, when supported by the mode.
     bool     enable = false;    ///< Enable this joint.
@@ -493,6 +497,21 @@ struct PusherCommand
  *
  * One instance owns one EtherCAT interface and one hand. The hand exclusively
  * owns the bus. Instances are normally managed through shared_ptr.
+ *
+ * Thread safety:
+ * - Command calls (connect/disconnect, mode changes, hand commands, moveJoint,
+ *   emergency stop, maintenance reads/writes) must be serialized by the
+ *   caller: use one command thread per instance.
+ * - Query calls (getHandStatus, getHandInfo, getDiagnostics, getHandCommand,
+ *   getPusherStatus, getTactile) may run concurrently with commands.
+ * - The status callback runs on the PDO thread at the configured callback
+ *   rate. Keep it short and non-blocking; do not call SDO, maintenance or
+ *   connect APIs from it. Exceptions thrown by the callback are swallowed.
+ * - The error callback runs on the thread that triggered the error.
+ *   errorCode()/errorMessage() describe the most recent failure; read them
+ *   immediately after a failed call. Both are safe to read from any thread,
+ *   but a later call may overwrite the state.
+ * - Do not re-enter command APIs from either callback.
  */
 class DexHand
 {
@@ -708,6 +727,16 @@ public:
 
     /// @copydoc DexHand::connect
     DEXHAND_API bool connect(bool listen) override;
+
+    /**
+     * @brief connect() with an overall time limit.
+     * @param listen Allow status callbacks when true.
+     * @param timeoutMs Overall deadline in milliseconds; 0 uses the SDK
+     *        default (10 s).
+     * @return false on failure or timeout; see errorCode()/errorMessage().
+     * @note Same behavior as connect(listen) when the bus is healthy.
+     */
+    DEXHAND_API bool connect(bool listen, uint32_t timeoutMs);
 
     /// @copydoc DexHand::disconnect
     DEXHAND_API bool disconnect() override;

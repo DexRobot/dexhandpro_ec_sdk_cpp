@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.20)
 # Can be configured from the package root (add_subdirectory) or directly
 # from this directory.
 if(NOT PROJECT_NAME)
-    project(dexhandpro_examples VERSION 1.0.2 LANGUAGES CXX)
+    project(dexhandpro_examples VERSION 1.0.3 LANGUAGES CXX)
 endif()
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
