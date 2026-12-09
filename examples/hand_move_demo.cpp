@@ -54,7 +54,7 @@ int main()
     if (!hand->connect(true))
     {
         std::printf("connect failed [%s]: %s\n",
-                    toString(hand->errorCode()),
+                    sysErrorCodeText(hand->errorCode()),
                     hand->errorMessage().c_str());
         return 2;
     }
@@ -88,9 +88,9 @@ int main()
     JointTarget& target = cmd.joints[static_cast<size_t>(kDemoJoint)];
     target.targetDeg = before.angle / 100.0f + kDeltaDeg;
     target.speedRpm = 25000;
-    target.currentMa = 100;
-    target.kp = 464;    // MIT position gain
-    target.kd = 0;      // MIT damping
+    target.currentMa = 60;
+    target.kp = 0;
+    target.kd = 0;
     target.enable = true;
 
     std::printf("WARNING: moving joint %d from %.2f to %.2f deg\n",

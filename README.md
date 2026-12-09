@@ -2,12 +2,12 @@
 
 > English: [README.en.md](README.en.md)
 
-版本 1.0.3    2026-12-07
+版本 1.0.4    2026-12-08
 
 | **项目** | **内容**                           |
 | -------- | ---------------------------------- |
-| 文档版本 | 1.0.3                              |
-| 对应 SDK | `sdkVersion() == "1.0.3"`          |
+| 文档版本 | 1.0.4                              |
+| 对应 SDK | `sdkVersion() == "1.0.4"`          |
 | 适用产品 | DexHand021Pro                      |
 | 通信方式 | EtherCAT（SOEM）                   |
 | 适用固件 | EC 应用 ≥ V1.1，CTRL 应用 ≥ V1.2.0 |
@@ -267,7 +267,15 @@ DexHand_Pro(AdapterType adapterType, const std::string ifName);
 
 返回值：构造成功即得到 `DexHand_Pro` 实例，仍需调用 `connect()`。
 
-### 4.5 connect
+### 4.5 DexHand_Pro 析构
+
+```cpp
+~DexHand_Pro() override;
+```
+
+功能：销毁实例并释放原生资源；若销毁时仍处于连接状态，会先关闭连接。
+
+### 4.6 connect
 
 ```cpp
 virtual bool connect(bool listen) = 0;
@@ -305,7 +313,7 @@ bool connect(bool listen, uint32_t timeoutMs);   // DexHand_Pro 重载
 - 不要在状态回调或错误回调中调用 `connect()`
 - 控制连接只接受 V1.1 手板 PDO 布局
 
-### 4.6 disconnect
+### 4.7 disconnect
 
 ```cpp
 virtual bool disconnect() = 0;
@@ -323,7 +331,7 @@ virtual bool disconnect() = 0;
 
 返回：true 成功。
 
-### 4.7 isConnected
+### 4.8 isConnected
 
 ```cpp
 virtual bool isConnected() const = 0;
@@ -331,7 +339,7 @@ virtual bool isConnected() const = 0;
 
 返回：true 表示当前处于控制连接状态。
 
-### 4.8 isAvailable
+### 4.9 isAvailable
 
 ```cpp
 bool isAvailable() const;
@@ -339,7 +347,7 @@ bool isAvailable() const;
 
 返回：true 表示适配器已打开。
 
-### 4.9 productType
+### 4.10 productType
 
 ```cpp
 virtual ProductType productType() const = 0;
@@ -347,15 +355,15 @@ virtual ProductType productType() const = 0;
 
 返回：当前实例的产品类型。021Pro 返回 `ProductType::DX021_PRO`。
 
-### 4.10 sdkVersion
+### 4.11 sdkVersion
 
 ```cpp
 const char* sdkVersion();
 ```
 
-返回：SDK 版本字符串，例如 `"1.0.3"`。
+返回：SDK 版本字符串，例如 `"1.0.4"`。
 
-### 4.11 getHandInfo
+### 4.12 getHandInfo
 
 ```cpp
 virtual bool getHandInfo(HandInfo& out) const = 0;
@@ -698,7 +706,7 @@ struct JointTarget
 | `kd`        | `int16_t`  | 阻尼增益，按模式使用                           |
 | `enable`    | `bool`     | 是否使能该关节（每个 PDO 帧生效）              |
 
-范围约定（SDK 只钳制目标角度，速度与电流由调用方保证在范围内）：
+范围约定（SDK 在下发前会把目标角度、速度和电流裁剪到下列范围；角度按 [7.1](#71-jointid) 的关节限位）：
 
 | **项目** | **普通模式（JOINT_POS / THREE_LOOP）** | **MIT**                                        |
 | -------- | -------------------------------------- | ---------------------------------------------- |
@@ -1080,7 +1088,7 @@ struct FirmwareVersion
 
 ```cpp
 FirmwareVersion decodeVersion(uint16_t raw);
-std::string toString(const FirmwareVersion& version);
+std::string firmwareVersionText(const FirmwareVersion& version);
 ```
 
 ### 9.4 getCurrentTemperature
@@ -1295,11 +1303,11 @@ bool getDiagnostics(HandDiagnostics& out) const;
 | `adapterAvailable`     | `bool`     | 适配器已打开                  |
 | `controlConnected`     | `bool`     | 控制连接已建立                |
 | `maintenanceConnected` | `bool`     | 维护连接已建立                |
-| `pdoHealthy`           | `bool`     | 最近一次 PDO 周期满足期望 WKC |
+| `pdoHealthy`           | `bool`     | 总线健康 / PDO 正常标志 |
 | `expectedWkc`          | `uint16_t` | 期望工作计数器                |
-| `lastWkc`              | `uint16_t` | 最近一次工作计数器            |
+| `lastWkc`              | `uint16_t` | 最近一个 PDO 周期的原始工作计数器（可能在总线波动的时候偶发单周期为 0） |
 
-说明：`pdoHealthy` 与 `lastWkc` 反映**最近一个 PDO 周期**。受主机调度或单帧接收超时影响，偶发单周期 `lastWkc = 0` 属正常现象，不代表总线故障（手仍可正常动作）；判断总线健康应观察多个连续周期（例如 100–300 ms），不要以单次采样下结论。`expectedWkc` 在连接建立后保持不变。
+说明：`pdoHealthy` 是总线健康 / PDO 正常标志；`lastWkc` 为最近一个周期的原始工作计数器。
 
 ### 11.2 isPdoHealthy
 
@@ -1307,9 +1315,9 @@ bool getDiagnostics(HandDiagnostics& out) const;
 virtual bool isPdoHealthy() const = 0;
 ```
 
-返回：true 表示最近一次控制 PDO 周期的 WKC 达到期望值。
+返回：总线健康 / PDO 正常时返回 true。
 
-注意：这是单周期瞬时结果；判定总线是否持续健康请参考 11.1 的说明，观察多个连续周期。
+注意：需要最近一个周期的原始值时请使用 `getDiagnostics().lastWkc`。
 
 ### 11.3 errorCode / errorMessage
 
@@ -1532,4 +1540,5 @@ enum class AdapterType : int
 
 | **日期**   | **版本** | **说明**   |
 | ---------- | -------- | ---------- |
+| 2026-12-08 | 1.0.4    | 修复：`DexHand` / `DexHand_Pro` 现在支持栈上构造、显式析构与外部继承（此前会链接失败）。关节限位与上位机对齐（`IndexProxSwng` -6..25、`RingProxSwng` -25..6）。`pdoHealthy` 改为总线健康 / PDO 正常标志，单帧丢失不再误报。DateTimeUtils：默认单位统一为微秒；新增按值接口 `timestamp_to_utc_tm` / `timestamp_to_loc_tm`。原指针接口改用线程本地缓冲区：不同线程并发调用互不干扰，但同一线程连续调用同一函数会覆盖上一次结果，返回指针仅限本线程使用。速度与电流也按协议范围裁剪。公共工具函数 `toString` 重命名为 `sysErrorCodeText` / `firmwareVersionText`。C ABI 版本保持 2。 |
 | 2026-12-07 | 1.0.3    | 初版发布。 |

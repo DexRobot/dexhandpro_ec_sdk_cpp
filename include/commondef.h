@@ -1,6 +1,6 @@
 #pragma once
 //
-// commondef.h - base definitions (aligned with DexLibCommon/interfaces/commondef.h)
+// commondef.h - base definitions
 //
 
 #include <cstdint>
@@ -10,14 +10,21 @@
 #define EXPORT_API_DX21 __declspec(dllexport)
 #define IMPORT_API_DX21 __declspec(dllimport)
 
-#ifdef BUILD_DLL   // building the SDK -> export symbols masked by DEXHAND_API
+#ifdef BUILD_DLL
 #define DEXHAND_API    EXPORT_API_DX21
-#else              // using the SDK  -> import symbols masked by DEXHAND_API
+#else
 #define DEXHAND_API    IMPORT_API_DX21
 #endif
+// Class-level visibility is Linux-only: MSVC rejects class-level dllexport
+// combined with member-level dllexport (C2487).
+#define DEXHAND_CLASS_API
 
-#else              // Linux: no explicit export/import attribute
+#elif defined(__GNUC__) || defined(__clang__)
+#define DEXHAND_API    __attribute__((visibility("default")))
+#define DEXHAND_CLASS_API __attribute__((visibility("default")))
+#else
 #define DEXHAND_API
+#define DEXHAND_CLASS_API
 #endif
 
 namespace DexRobot
@@ -31,7 +38,7 @@ enum class handCtrlMode: uint8_t
     MIT_CTRL_MODE = 0x07,
 };
 
-// Log levels. Order must match DexLibCommon.
+// Log levels.
 enum class LOG_LEVEL
 {
     DX_CLOSE = 0,
@@ -42,7 +49,7 @@ enum class LOG_LEVEL
     DX_DEBUG,
 };
 
-// Stable error codes. Append only; never reorder.
+// Stable error codes. Append only, never reorder.
 enum class SysErrorCode
 {
     NONE = 0,
@@ -95,8 +102,7 @@ enum class ConnectStage : uint8_t
     Ready,
 };
 
-// Default overall timeout for connect(). The no-argument overload and an
-// explicit timeout of 0 both use this value.
+// Default overall timeout for connect().
 inline constexpr uint32_t kDefaultConnectTimeoutMs = 10000;
 
 namespace Dex021
@@ -155,17 +161,17 @@ struct ErrorInfo
     FaultDomain  domain = FaultDomain::None;
     ConnectStage stage  = ConnectStage::Idle;
 
-    std::string message;    // short, actionable
-    std::string detail;     // slave, expected/actual, WKC, AL status, ...
-    std::string remedy;     // suggested action
-    int         nativeCode = 0;   // pcap/errno/AL status if available
+    std::string message;            // short, actionable
+    std::string detail;             // slave, expected/actual, WKC, AL status, ...
+    std::string remedy;             // suggested action
+    int         nativeCode = 0;     // pcap/errno/AL status if available
 
     [[nodiscard]] bool ok() const { return code == SysErrorCode::NONE; }
     explicit operator bool() const { return ok(); }
 };
 
 // Human-readable name for logs. Not for program logic.
-inline const char* toString(const SysErrorCode code)
+inline const char* sysErrorCodeText(const SysErrorCode code)
 {
     switch (code)
     {

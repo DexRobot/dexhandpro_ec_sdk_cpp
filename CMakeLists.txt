@@ -6,7 +6,7 @@ cmake_minimum_required(VERSION 3.20)
 #   Windows: libs/windows/dexhandpro.dll + dexhandpro.lib (Release only)
 #   Linux:   libs/linux/libdexhandpro.so (Release only)
 # Examples: examples/
-project(dexhandpro_sdk VERSION 1.0.3 LANGUAGES CXX)
+project(dexhandpro_sdk VERSION 1.0.4 LANGUAGES CXX)
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)

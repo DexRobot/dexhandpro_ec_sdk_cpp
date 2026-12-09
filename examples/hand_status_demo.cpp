@@ -153,7 +153,7 @@ int main()
     if (!hand->connect(true))
     {
         std::printf("connect failed [%s]: %s\n",
-                    toString(hand->errorCode()),
+                    sysErrorCodeText(hand->errorCode()),
                     hand->errorMessage().c_str());
         return 2;
     }

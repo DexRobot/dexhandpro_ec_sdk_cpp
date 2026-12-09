@@ -1,11 +1,11 @@
 # DexHand021Pro EtherCAT SDK — Interface Reference
 
-Version 1.0.3 — 2026-12-07
+Version 1.0.4 — 2026-12-08
 
 | **Item**             | **Value**                                      |
 | -------------------- | ---------------------------------------------- |
-| Document version     | 1.0.3                                          |
-| Matching SDK         | `sdkVersion() == "1.0.3"`                      |
+| Document version     | 1.0.4                                          |
+| Matching SDK         | `sdkVersion() == "1.0.4"`                      |
 | Supported product    | DexHand021Pro                                  |
 | Fieldbus             | EtherCAT (SOEM)                                |
 | Supported firmware   | EC application ≥ V1.1, CTRL application ≥ V1.2.0 |
@@ -303,7 +303,16 @@ The `adapterType` and `ifName` parameters are the same as in `createInstance`.
 
 The resulting `DexHand_Pro` instance still requires `connect()`.
 
-### 4.5 connect
+### 4.5 DexHand_Pro Destructor
+
+```cpp
+~DexHand_Pro() override;
+```
+
+Destroys the instance and releases the native resources; an active connection is
+closed first.
+
+### 4.6 connect
 
 ```cpp
 virtual bool connect(bool listen) = 0;
@@ -351,7 +360,7 @@ Notes:
 - Do not call `connect()` from a status or error callback.
 - The control connection only accepts the V1.1 hand-board PDO layout.
 
-### 4.6 disconnect
+### 4.7 disconnect
 
 ```cpp
 virtual bool disconnect() = 0;
@@ -369,7 +378,7 @@ Behavior:
 
 Returns: true on success.
 
-### 4.7 isConnected
+### 4.8 isConnected
 
 ```cpp
 virtual bool isConnected() const = 0;
@@ -377,7 +386,7 @@ virtual bool isConnected() const = 0;
 
 Returns: true when a control connection is active.
 
-### 4.8 isAvailable
+### 4.9 isAvailable
 
 ```cpp
 bool isAvailable() const;
@@ -385,7 +394,7 @@ bool isAvailable() const;
 
 Returns: true when the adapter is open.
 
-### 4.9 productType
+### 4.10 productType
 
 ```cpp
 virtual ProductType productType() const = 0;
@@ -394,15 +403,15 @@ virtual ProductType productType() const = 0;
 Returns the product type of the instance. 021Pro returns
 `ProductType::DX021_PRO`.
 
-### 4.10 sdkVersion
+### 4.11 sdkVersion
 
 ```cpp
 const char* sdkVersion();
 ```
 
-Returns the SDK version string, for example `"1.0.3"`.
+Returns the SDK version string, for example `"1.0.4"`.
 
-### 4.11 getHandInfo
+### 4.12 getHandInfo
 
 ```cpp
 virtual bool getHandInfo(HandInfo& out) const = 0;
@@ -760,8 +769,9 @@ struct JointTarget
 | `kd`        | `int16_t` | Damping gain, used depending on the mode                     |
 | `enable`    | `bool`    | Enable this joint (applied on every PDO frame)               |
 
-Range conventions (the SDK clamps the target angle only; speed and current must
-be kept within range by the caller):
+Range conventions (the SDK clamps the target angle, speed and current to the
+ranges below before sending; angles follow the joint limits in
+[7.1](#71-jointid)):
 
 | **Item** | **Position modes (JOINT_POS / THREE_LOOP)** | **MIT**                                      |
 | -------- | ------------------------------------------- | -------------------------------------------- |
@@ -1155,7 +1165,7 @@ Version helper functions:
 
 ```cpp
 FirmwareVersion decodeVersion(uint16_t raw);
-std::string toString(const FirmwareVersion& version);
+std::string firmwareVersionText(const FirmwareVersion& version);
 ```
 
 ### 9.4 getCurrentTemperature
@@ -1373,16 +1383,12 @@ Reads a runtime diagnostics snapshot.
 | `adapterAvailable`     | `bool`     | Adapter is open                             |
 | `controlConnected`     | `bool`     | Control connection is active                |
 | `maintenanceConnected` | `bool`     | Maintenance connection is active            |
-| `pdoHealthy`           | `bool`     | The most recent PDO cycle met the expected WKC |
+| `pdoHealthy`           | `bool`     | Bus health / PDO normal flag |
 | `expectedWkc`          | `uint16_t` | Expected working counter                    |
-| `lastWkc`              | `uint16_t` | Working counter of the most recent cycle    |
+| `lastWkc`              | `uint16_t` | Raw WKC of the latest cycle (may occasionally be 0 for a single cycle during bus jitter) |
 
-Note: `pdoHealthy` and `lastWkc` reflect the **most recent PDO cycle**. Host
-scheduling or a single-frame receive timeout can make `lastWkc = 0` for one
-isolated cycle; this is normal and does not indicate a bus fault (the hand
-continues to operate). Judge bus health over several consecutive cycles (for
-example 100–300 ms) rather than a single sample. `expectedWkc` stays constant
-once the connection is established.
+Note: `pdoHealthy` is the bus health / PDO normal flag; `lastWkc` is the raw
+working counter of the latest cycle.
 
 ### 11.2 isPdoHealthy
 
@@ -1390,8 +1396,9 @@ once the connection is established.
 virtual bool isPdoHealthy() const = 0;
 ```
 
-Returns: true when the working counter of the most recent control PDO cycle met
-the expected value.
+Returns: true when the bus is healthy and PDO is normal.
+
+Use `getDiagnostics().lastWkc` for the raw latest-cycle value.
 
 Note: this is a single-cycle instantaneous result. To judge sustained bus
 health, follow the guidance in 11.1 and observe several consecutive cycles.
@@ -1621,4 +1628,5 @@ available in the pusher PDO.
 
 | **Date**   | **Version** | **Description** |
 | ---------- | ----------- | --------------- |
+| 2026-12-08 | 1.0.4       | Fixed: `DexHand` / `DexHand_Pro` can now be stack-allocated, explicitly destroyed and derived from (these usages previously failed to link). Aligned joint limits with the GUI (`IndexProxSwng` -6..25, `RingProxSwng` -25..6). `pdoHealthy` is now the bus health / PDO normal flag; single lost frames no longer cause false alarms. DateTimeUtils: conversion helpers now default to microseconds and gained by-value variants `timestamp_to_utc_tm` / `timestamp_to_loc_tm`. The legacy pointer helpers use thread-local storage: concurrent calls on different threads no longer interfere, but successive calls to the same function on one thread overwrite the previous result, and the returned pointer is valid only in the calling thread. Speed and current are now clamped to their protocol ranges as well. Public helpers `toString` were renamed to `sysErrorCodeText` / `firmwareVersionText`. C ABI remains 2. |
 | 2026-12-07 | 1.0.3       | Initial release. |

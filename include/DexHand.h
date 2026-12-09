@@ -166,22 +166,22 @@ enum class JointId : uint8_t
  */
 struct JointState
 {
-    bool    online = false;          ///< Joint is online and its board delivered
-                                     ///< a frame within the last 200 ms.
-    bool    overCurrent = false;     ///< Over-current flag.
-    bool    overTemp = false;        ///< Over-temperature flag.
-    bool    hallFault = false;       ///< Hall sensor fault.
-    bool    stall = false;           ///< Motor stall flag.
-    bool    angleError = false;      ///< Angle error flag.
-
-    int16_t angle = 0;               ///< Semantic angle, 0.01 degree; equals primary + follower for distal joints.
-    int16_t velocity = 0;            ///< Motor speed, rpm.
-    int16_t current = 0;             ///< Motor current, mA.
-    int16_t hall = 0;                ///< Hall value.
-
-    int16_t anglePrimary = 0;        ///< Ang0, 0.01 degree.
-    int16_t angleFollower = 0;       ///< Ang1, 0.01 degree; valid when hasFollower.
-    bool    hasFollower = false;     ///< True for four-finger distal joints.
+    bool    online = false;             ///< Joint is online and its board delivered
+                                        ///< a frame within the last 200 ms.
+    bool    overCurrent = false;        ///< Over-current flag.
+    bool    overTemp = false;           ///< Over-temperature flag.
+    bool    hallFault = false;          ///< Hall sensor fault.
+    bool    stall = false;              ///< Motor stall flag.
+    bool    angleError = false;         ///< Angle error flag.
+                                        
+    int16_t angle = 0;                  ///< Semantic angle, 0.01 degree; equals primary + follower for distal joints.
+    int16_t velocity = 0;               ///< Motor speed, rpm.
+    int16_t current = 0;                ///< Motor current, mA.
+    int16_t hall = 0;                   ///< Hall value.
+                                        
+    int16_t anglePrimary = 0;           ///< Ang0, 0.01 degree.
+    int16_t angleFollower = 0;          ///< Ang1, 0.01 degree; valid when hasFollower.
+    bool    hasFollower = false;        ///< True for four-finger distal joints.
     bool    angleErrorPrimary = false;  ///< Primary angle error.
     bool    angleErrorFollower = false; ///< Follower angle error.
 };
@@ -192,7 +192,7 @@ struct JointState
  * The object is valid while the callback runs. Copy any data that must outlive
  * the callback. A snapshot is published only when callbacks are enabled.
  */
-class DX21StatusRxData
+class DEXHAND_CLASS_API DX21StatusRxData
 {
 public:
     using PTR = std::shared_ptr<DX21StatusRxData>;
@@ -281,9 +281,9 @@ struct HandDiagnostics
     bool     adapterAvailable = false;     ///< Adapter is open.
     bool     controlConnected = false;     ///< Control session is active.
     bool     maintenanceConnected = false; ///< Maintenance session is active.
-    bool     pdoHealthy = false;           ///< Last PDO cycle met expected WKC.
+    bool     pdoHealthy = false;           ///< Bus health / PDO normal flag.
     uint16_t expectedWkc = 0;              ///< Expected working counter.
-    uint16_t lastWkc = 0;                  ///< Last observed working counter.
+    uint16_t lastWkc = 0;                  ///< Raw WKC of the latest cycle (may be 0 for one cycle).
 };
 
 /**
@@ -383,7 +383,7 @@ struct FirmwareVersion
  * @param version Parsed version.
  * @return "invalid" when version.valid is false.
  */
-[[nodiscard]] inline std::string toString(const FirmwareVersion& version)
+[[nodiscard]] inline std::string firmwareVersionText(const FirmwareVersion& version)
 {
     if (!version.valid)
         return "invalid";
@@ -440,24 +440,24 @@ enum class PusherMode : int8_t
  */
 struct PusherState
 {
-    bool online = false;          ///< Pusher slave is online.
-    bool enabled = false;         ///< Drive is operation-enabled.
-    bool fault = false;           ///< Drive fault bit.
-    bool targetReached = false;   ///< Raw DS402 statusword bit 10; not asserted by every drive.
+    bool online = false;                        ///< Pusher slave is online.
+    bool enabled = false;                       ///< Drive is operation-enabled.
+    bool fault = false;                         ///< Drive fault bit.
+    bool targetReached = false;                 ///< Raw DS402 statusword bit 10; not asserted by every drive.
+                                                
+    uint32_t mapped = 0;                        ///< PusherField bitmask of mapped PDO fields.
 
-    uint32_t mapped = 0;          ///< PusherField bitmask of mapped PDO fields.
-
-    PusherMode mode = PusherMode::None;  ///< Public mode mapping of 0x6061.
-    int8_t   modeRaw = 0;                ///< Raw 0x6061 value, for diagnostics.
-    int32_t  pos = 0;                    ///< Actual position, um.
-    int32_t  vel = 0;                    ///< Actual velocity, um/s.
-    int16_t  torque = 0;                 ///< Actual torque, 0.1% rated.
-    int16_t  current = 0;                ///< Actual current, 0.1% rated.
-    int16_t  force = 0;                  ///< Force sensor value, N.
-    int32_t  dcLinkVoltage = 0;          ///< DC link voltage, mV.
-    int32_t  followingError = 0;         ///< Following error, um.
-    uint16_t errorCode = 0;              ///< Drive error code, 0x603F.
-    uint32_t alarmBits = 0;              ///< Alarm bitmap, 0x2201.
+    PusherMode mode = PusherMode::None;         ///< Public mode mapping of 0x6061.
+    int8_t   modeRaw = 0;                       ///< Raw 0x6061 value, for diagnostics.
+    int32_t  pos = 0;                           ///< Actual position, um.
+    int32_t  vel = 0;                           ///< Actual velocity, um/s.
+    int16_t  torque = 0;                        ///< Actual torque, 0.1% rated.
+    int16_t  current = 0;                       ///< Actual current, 0.1% rated.
+    int16_t  force = 0;                         ///< Force sensor value, N.
+    int32_t  dcLinkVoltage = 0;                 ///< DC link voltage, mV.
+    int32_t  followingError = 0;                ///< Following error, um.
+    uint16_t errorCode = 0;                     ///< Drive error code, 0x603F.
+    uint32_t alarmBits = 0;                     ///< Alarm bitmap, 0x2201.
     std::array<int16_t, 2> driveTemp{ 0, 0 };   ///< Drive temperatures, 0.1 C.
     std::array<int16_t, 2> motorTemp{ 0, 0 };   ///< Motor temperatures, 0.1 C.
 
@@ -513,14 +513,14 @@ struct PusherCommand
  *   but a later call may overwrite the state.
  * - Do not re-enter command APIs from either callback.
  */
-class DexHand
+class DEXHAND_CLASS_API DexHand
 {
 public:
     using PTR = std::shared_ptr<DexHand>;
 
 public:
     DexHand() = delete;
-    virtual ~DexHand();
+    DEXHAND_API virtual ~DexHand();
 
     /**
      * @brief List all network interfaces.
@@ -601,7 +601,8 @@ public:
      */
     DEXHAND_API virtual bool getHandStatus(DX21StatusRxData::PTR& out) const = 0;
 
-    /// @brief True when the last control PDO cycle met expected WKC.
+    /// @brief Bus health / PDO normal flag.
+    ///        Use getDiagnostics().lastWkc for the raw value of the latest cycle.
     DEXHAND_API virtual bool isPdoHealthy() const = 0;
 
     /**
@@ -708,7 +709,7 @@ protected:
  * Provides device-level and pusher features. Create it directly or cast the
  * result of DexHand::createInstance().
  */
-class DexHand_Pro : public DexHand
+class DEXHAND_CLASS_API DexHand_Pro : public DexHand
 {
 public:
     using PTR = std::shared_ptr<DexHand_Pro>;
@@ -723,7 +724,7 @@ public:
      * @note The instance is not connected until connect() succeeds.
      */
     DEXHAND_API DexHand_Pro(AdapterType adapterType, const std::string ifName);
-    ~DexHand_Pro() override;
+    DEXHAND_API ~DexHand_Pro() override;
 
     /// @copydoc DexHand::connect
     DEXHAND_API bool connect(bool listen) override;
